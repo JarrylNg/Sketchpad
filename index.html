@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Jersey sketch pad</title>
-<meta name="claude:search" content="A plain finger-drawing pad with a pen, eraser, five colours and a brush size slider, styled like a phone's default sketch app. It is a magic trick prop: after a spoken trigger phrase it listens for a number and writes it on the drawing in pen strokes. A hidden rehearsal panel sets the trigger phrase and where the number lands.">
+<title>Sketch</title>
 <style>
 /* Layout: one-screen app. Thin top bar, white paper filling the middle, tool row at the bottom. Chrome stays quiet so it reads as a stock drawing app. */
 :root{--bar:#f4f5f7;--line:#d9dce2;--ink:#1d2129;--muted:#6b7280;--accent:#2f6fed;--paper:#ffffff;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -24,6 +23,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 .name{flex:1;font-weight:600;display:flex;align-items:center;gap:6px;min-width:0}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--muted);visibility:hidden}
 .dot.on{visibility:visible}
+.dot.on.heard{background:#1f9d55}
 .dot.bad{visibility:visible;background:#d6303a}
 .ib{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
 .ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -95,7 +95,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;displa
     <button class="btn" id="full">Full screen</button>
   </div>
   <label>Last heard<div class="heard" id="heard">Nothing yet. Tap Untitled 5 times to start listening.</div></label>
-  <p>How to perform: tap Untitled or the pen 5 times quickly (a red dot means voice is not working in this browser; a grey dot appears beside the title while it listens), draw the jersey around the landing box, set the phone face down, say the trigger phrase. Clear resets for the next show. Hold the title for one second to open this panel.</p>
+  <p>How to perform: tap Untitled or the pen 5 times quickly (a red dot means voice is not working in this browser; a grey dot appears beside the title while it listens and turns green once it has heard the trigger phrase), draw the jersey around the landing box, set the phone face down, say the trigger phrase. Clear resets for the next show. Hold the title for one second to open this panel.</p>
   <div class="row"><button class="btn pri" id="close">Back to drawing</button></div>
 </section>
 
@@ -122,6 +122,7 @@ cv.addEventListener('pointermove',e=>{if(!cur)return;cur.pts.push(pos(e));redraw
 const end=()=>{if(cur){ops.push(cur);cur=null;redraw()}};
 cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
 addEventListener('resize',fit);
+if(window.ResizeObserver)new ResizeObserver(()=>{const r=stage.getBoundingClientRect();if(Math.abs(r.width-W)>1||Math.abs(r.height-H)>1)fit()}).observe(stage);
 
 /* digits as pen strokes on a 100x160 grid */
 const D={0:[[[50,10],[22,38],[15,90],[30,140],[50,150],[72,138],[85,90],[80,40],[52,10]]],
@@ -134,8 +135,8 @@ const D={0:[[[50,10],[22,38],[15,90],[30,140],[50,150],[72,138],[85,90],[80,40],
 7:[{sharp:1,p:[[18,10],[86,10],[46,150]]}],
 8:[[[50,78],[24,55],[28,22],[50,10],[72,22],[76,55],[50,78],[20,105],[26,140],[50,150],[74,140],[80,105],[50,78]]],
 9:[[[78,50],[55,72],[28,60],[24,28],[50,10],[76,26],[78,60],[74,110],[68,150]]]};
-function box(n){const h=H*S.size/100,w=h*.62,gap=h*.14,tw=n*w+(n-1)*gap;return{h,w,gap,x:(W-tw)/2,y:H*S.y/100-h/2,tw}}
-function writeNumber(str){const b=box(str.length),multi=[],j=()=>(Math.random()-.5)*b.h*.03,lw=Math.max(penW,b.h*.035);
+function box(n,d){d=d||{W,H};const h=d.H*S.size/100,w=h*.62,gap=h*.14,tw=n*w+(n-1)*gap;return{h,w,gap,x:(d.W-tw)/2,y:d.H*S.y/100-h/2,tw}}
+function writeNumber(str,d){const b=box(str.length,d),multi=[],j=()=>(Math.random()-.5)*b.h*.03,lw=Math.max(penW,b.h*.035);
   [...str].forEach((ch,i)=>{const ox=b.x+i*(b.w+b.gap),a=(Math.random()-.5)*.14,cx=ox+b.w/2,cy=b.y+b.h/2;
     for(const s of D[ch]||[]){const src=s.p||s;multi.push({color,w:lw,sharp:!!s.sharp,pts:src.map(([px,py])=>{const x=ox+px/100*b.w+j()-cx,y=b.y+py/160*b.h+j()-cy;return[cx+x*Math.cos(a)-y*Math.sin(a),cy+x*Math.sin(a)+y*Math.cos(a)]})})}});
   ops.push({multi});redraw()}
@@ -149,21 +150,22 @@ function extract(s){const t=s.split(' ').filter(Boolean);let o='';
   for(let i=0;i<t.length;i++){const w=t[i];let v=null;
     if(/^\d+$/.test(w))v=w;
     else if(w==='oh'&&!o)continue;
-    else if(U[w]!=null)v=U[w];
+    else if(U[w]!=null&&!/^numbers?$/.test(t[i+1]||''))v=U[w];
     else if(T[w]){const n=U[t[i+1]];if(n&&n.length===1&&n!=='0'){v=T[w]+n;i++}else v=T[w]+'0'}
     else if(w==='double'&&t[i+1]){const n=/^\d$/.test(t[i+1])?t[i+1]:U[t[i+1]];if(n&&n.length===1){v=n+n;i++}}
     if(v!=null)o+=v;else if(o&&w!=='and')break}
   return o.slice(0,2)}
-let base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
+let G=null,base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
 function onText(){const full=norm(finals+' '+partial);$('heard').textContent=full||'…';
   if(revealed)return;let at=-1;
   for(const raw of S.trig.split(',')){const k=norm(raw);if(!k)continue;const i=full.lastIndexOf(k);if(i>=0&&i+k.length>at)at=i+k.length}
-  if(at<0)return;const num=extract(full.slice(at));if(!num)return;
-  clearTimeout(settle);settle=setTimeout(()=>reveal(num),1200)}
-function reveal(num){if(revealed)return;revealed=true;writeNumber(num);stopListening()}
+  $('dot').classList.toggle('heard',at>=0);
+  clearTimeout(settle);if(at<0)return;const num=extract(full.slice(at));if(!num)return;
+  settle=setTimeout(()=>reveal(num),num.length>=2?1200:3500)}
+function reveal(num){if(revealed)return;revealed=true;writeNumber(num,G);stopListening()}
 function setListening(on){listening=on;if(on)$('dot').classList.remove('bad');$('dot').classList.toggle('on',on);status()}
 function stopListening(){want=false;try{if(dict)dict.stop().catch(()=>{});if(rec)rec.stop()}catch(e){}setListening(false)}
-function arm(){if(listening||revealed)return;finals='';partial='';base='';
+function arm(){if(listening||revealed)return;$('dot').classList.remove('heard');G={W,H};finals='';partial='';base='';
   if(dict){dict.start().catch(e=>{$('dot').classList.add('bad');$('status').textContent='Microphone was not allowed ('+(e&&e.message||e)+'). Tap Untitled 5 times to try again.'})}
   else if(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
     rec=new R();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';want=true;
