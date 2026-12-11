@@ -155,17 +155,22 @@ function extract(s){const t=s.split(' ').filter(Boolean);let o='';
     else if(w==='double'&&t[i+1]){const n=/^\d$/.test(t[i+1])?t[i+1]:U[t[i+1]];if(n&&n.length===1){v=n+n;i++}}
     if(v!=null)o+=v;else if(o&&w!=='and')break}
   return o.slice(0,2)}
-let G=null,base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
-function onText(){const full=norm(finals+' '+partial);$('heard').textContent=full||'…';
-  if(revealed)return;let at=-1;
+let G=null,winT=null,skip=0,base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
+function tail(){const full=norm(finals+' '+partial).slice(skip);let at=-1;
   for(const raw of S.trig.split(',')){const k=norm(raw);if(!k)continue;const i=full.lastIndexOf(k);if(i>=0&&i+k.length>at)at=i+k.length}
-  $('dot').classList.toggle('heard',at>=0);
-  clearTimeout(settle);if(at<0)return;const num=extract(full.slice(at));if(!num)return;
-  settle=setTimeout(()=>reveal(num),num.length>=2?1200:3500)}
-function reveal(num){if(revealed)return;revealed=true;writeNumber(num,G);stopListening()}
+  return at<0?null:full.slice(at)}
+function onText(){$('heard').textContent=norm(finals+' '+partial)||'…';
+  if(revealed)return;const t=tail();$('dot').classList.toggle('heard',t!=null);
+  clearTimeout(settle);if(t==null)return;
+  if(!winT)winT=setTimeout(endWindow,10000);
+  const num=extract(t);if(num.length<2)return;
+  if(num[1]==='0')settle=setTimeout(()=>reveal(num),700);else reveal(num)}
+function endWindow(){winT=null;if(revealed)return;const t=tail(),n=t==null?'':extract(t);
+  if(n)reveal(n);else{skip=norm(finals+' '+partial).length;$('dot').classList.remove('heard')}}
+function reveal(num){if(revealed)return;revealed=true;clearTimeout(settle);clearTimeout(winT);winT=null;writeNumber(num,G);stopListening()}
 function setListening(on){listening=on;if(on)$('dot').classList.remove('bad');$('dot').classList.toggle('on',on);status()}
 function stopListening(){want=false;try{if(dict)dict.stop().catch(()=>{});if(rec)rec.stop()}catch(e){}setListening(false)}
-function arm(){if(listening||revealed)return;$('dot').classList.remove('heard');G={W,H};finals='';partial='';base='';
+function arm(){if(listening||revealed)return;$('dot').classList.remove('heard');G={W,H};skip=0;clearTimeout(winT);winT=null;finals='';partial='';base='';
   if(dict){dict.start().catch(e=>{$('dot').classList.add('bad');$('status').textContent='Microphone was not allowed ('+(e&&e.message||e)+'). Tap Untitled 5 times to try again.'})}
   else if(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
     rec=new R();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';want=true;
@@ -194,7 +199,7 @@ $('eraser').onclick=()=>{erasing=true;$('eraser').classList.add('sel');$('pen').
 document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{color=b.dataset.c;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('sel',x===b));erasing=false;$('pen').classList.add('sel');$('eraser').classList.remove('sel')});
 $('size').oninput=e=>penW=+e.target.value;
 $('undo').onclick=()=>{ops.pop();redraw()};
-$('clear').onclick=()=>{ops=[];clearTimeout(settle);revealed=false;finals='';partial='';redraw()};
+$('clear').onclick=()=>{ops=[];clearTimeout(settle);clearTimeout(winT);winT=null;skip=0;$('dot').classList.remove('heard');revealed=false;finals='';partial='';redraw()};
 let hold=null;const nm=$('name');
 nm.addEventListener('pointerdown',()=>{hold=setTimeout(()=>{$('panel').classList.add('on');status()},1000)});
 ['pointerup','pointerleave','pointercancel'].forEach(t=>nm.addEventListener(t,()=>clearTimeout(hold)));
