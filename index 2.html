@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sketch</title>
+<style>
+/* Layout: one-screen app. Thin top bar, white paper filling the middle, tool row at the bottom. Chrome stays quiet so it reads as a stock drawing app. */
+:root{--bar:#f4f5f7;--line:#d9dce2;--ink:#1d2129;--muted:#6b7280;--accent:#2f6fed;--paper:#ffffff;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bar:#1c1e23;--line:#33363d;--ink:#eceef2;--muted:#9aa1ad;--accent:#7aa5ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bar:#1c1e23;--line:#33363d;--ink:#eceef2;--muted:#9aa1ad;--accent:#7aa5ff;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bar);color:var(--ink);font:15px/1.4 var(--font);display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.name{flex:1;font-weight:600;display:flex;align-items:center;gap:6px;min-width:0}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);visibility:hidden}
+.dot.on{visibility:visible}
+.dot.on.heard{background:#1f9d55}
+.dot.bad{visibility:visible;background:#d6303a}
+.ib{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
+.ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.sel{background:var(--line);color:var(--accent)}
+</style>
+<header class="top">
+  <div class="name" id="name"><span>Untitled</span><span class="dot" id="dot"></span></div>
+  <button class="ib" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <button class="ib" id="clear" aria-label="Clear drawing"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+</header>
+
+<style>
+.stage{flex:1;position:relative;background:var(--paper);min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.guide{position:absolute;border:2px dashed #9aa1ad;border-radius:8px;pointer-events:none;display:none}
+.guide.on{display:block}
+</style>
+<main class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="guide" id="guide"></div>
+</main>
+
+<style>
+.tools{display:flex;align-items:center;gap:6px;padding:8px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--bar);box-shadow:0 0 0 1px var(--line)}
+.sw.sel{box-shadow:0 0 0 2px var(--accent)}
+.tools input[type=range]{flex:1;min-width:80px;accent-color:var(--accent)}
+</style>
+<footer class="tools">
+  <button class="ib sel" id="pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
+  <button class="ib" id="eraser" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8 20 3 15 14 4l7 7-9 9z"/><path d="M8 20h12"/></svg></button>
+  <button class="sw sel" data-c="#1b1b1f" style="background:#1b1b1f" aria-label="Black"></button>
+  <button class="sw" data-c="#d6303a" style="background:#d6303a" aria-label="Red"></button>
+  <button class="sw" data-c="#2457d6" style="background:#2457d6" aria-label="Blue"></button>
+  <button class="sw" data-c="#1f9d55" style="background:#1f9d55" aria-label="Green"></button>
+  <button class="sw" data-c="#f08c1a" style="background:#f08c1a" aria-label="Orange"></button>
+  <input type="range" id="size" min="2" max="24" value="6" aria-label="Brush size">
+</footer>
+
+<style>
+.panel{position:fixed;inset:0;background:var(--bar);padding:16px;overflow:auto;display:none;flex-direction:column;gap:14px;-webkit-user-select:text;user-select:text}
+.panel.on{display:flex}
+.panel h1{font-size:18px;margin:0}
+.panel label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+.panel label small,.panel p{font-weight:400;color:var(--muted);margin:0}
+.panel input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:#1d2129}
+.panel input[type=range]{accent-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:10px 14px;border:1px solid var(--line);border-radius:8px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.heard{padding:10px;border:1px solid var(--line);border-radius:8px;min-height:44px;word-break:break-word}
+</style>
+<section class="panel" id="panel" aria-label="Rehearsal settings">
+  <h1>Rehearsal settings</h1>
+  <p id="status">Checking voice…</p>
+  <label for="trig">Trigger phrases
+    <input type="text" id="trig">
+    <small>Separate with commas. The number is taken from whatever is said after any of these.</small>
+  </label>
+  <label for="ypos">Number height on the page
+    <input type="range" id="ypos" min="15" max="85" value="50">
+  </label>
+  <label for="dsize">Number size
+    <input type="range" id="dsize" min="8" max="40" value="22">
+  </label>
+  <div class="row">
+    <button class="btn" id="gbtn">Show landing box</button>
+    <button class="btn" id="test">Test with 23</button>
+    <button class="btn" id="testa">Test an animal</button>
+    <button class="btn" id="full">Full screen</button>
+  </div>
+  <label>Last heard<div class="heard" id="heard">Nothing yet. Tap Untitled 5 times to start listening.</div></label>
+  <p>How to perform: tap Untitled or the pen 5 times quickly (a red dot means voice is not working in this browser; a grey dot appears beside the title while it listens and turns green once it has heard the trigger phrase), draw the jersey around the landing box, set the phone face down, say the trigger phrase. For animals, ask which animal they are thinking of (the words 'what animal' or 'which animal' are the trigger) and the named animal is drawn. Clear resets for the next show. Hold the title for one second to open this panel.</p>
+  <div class="row"><button class="btn pri" id="close">Back to drawing</button></div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+let ops=[],cur=null,color='#1b1b1f',penW=6,erasing=false,W=0,H=0;
+
+/* settings */
+const S={trig:'what are the two numbers, what were the two numbers, which two numbers',y:50,size:22,guide:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sketch-settings')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sketch-settings',JSON.stringify(S))}catch(e){}};
+
+/* drawing */
+function fit(){const r=stage.getBoundingClientRect(),d=window.devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);redraw();placeGuide()}
+function path(s){const p=s.pts;ctx.strokeStyle=s.color;ctx.lineWidth=s.w;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);
+  if(p.length<3||s.sharp){for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);if(p.length===1)ctx.lineTo(p[0][0]+.1,p[0][1])}
+  else{for(let i=1;i<p.length-1;i++)ctx.quadraticCurveTo(p[i][0],p[i][1],(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2);ctx.lineTo(p[p.length-1][0],p[p.length-1][1])}
+  ctx.stroke()}
+function redraw(){ctx.clearRect(0,0,W,H);for(const o of ops)(o.multi||[o]).forEach(path);if(cur)path(cur)}
+const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);cur={pts:[pos(e)],color:erasing?'#ffffff':color,w:erasing?penW*3:penW};redraw()});
+cv.addEventListener('pointermove',e=>{if(!cur)return;cur.pts.push(pos(e));redraw()});
+const end=()=>{if(cur){ops.push(cur);cur=null;redraw()}};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+addEventListener('resize',fit);
+if(window.ResizeObserver)new ResizeObserver(()=>{const r=stage.getBoundingClientRect();if(Math.abs(r.width-W)>1||Math.abs(r.height-H)>1)fit()}).observe(stage);
+
+/* digits as pen strokes on a 100x160 grid */
+const D={0:[[[50,10],[22,38],[15,90],[30,140],[50,150],[72,138],[85,90],[80,40],[52,10]]],
+1:[{sharp:1,p:[[28,42],[54,10],[54,150]]}],
+2:[[[20,40],[35,14],[62,10],[80,35],[70,70],[40,115],[20,150]],{sharp:1,p:[[20,150],[86,150]]}],
+3:[[[20,25],[50,10],[78,30],[70,62],[45,75],[75,90],[82,122],[55,150],[20,135]]],
+4:[{sharp:1,p:[[60,10],[15,102],[90,102]]},{sharp:1,p:[[68,48],[68,150]]}],
+5:[{sharp:1,p:[[80,10],[30,10],[24,70]]},[[24,70],[55,60],[82,88],[76,132],[46,150],[18,134]]],
+6:[[[72,14],[40,30],[20,80],[22,125],[48,150],[76,130],[78,100],[55,82],[26,98]]],
+7:[{sharp:1,p:[[18,10],[86,10],[46,150]]}],
+8:[[[50,78],[24,55],[28,22],[50,10],[72,22],[76,55],[50,78],[20,105],[26,140],[50,150],[74,140],[80,105],[50,78]]],
+9:[[[78,50],[55,72],[28,60],[24,28],[50,10],[76,26],[78,60],[74,110],[68,150]]]};
+function box(n,d){d=d||{W,H};const h=d.H*S.size/100,w=h*.62,gap=h*.14,tw=n*w+(n-1)*gap;return{h,w,gap,x:(d.W-tw)/2,y:d.H*S.y/100-h/2,tw}}
+function writeNumber(str,d){const b=box(str.length,d),multi=[],j=()=>(Math.random()-.5)*b.h*.03,lw=Math.max(penW,b.h*.035);
+  [...str].forEach((ch,i)=>{const ox=b.x+i*(b.w+b.gap),a=(Math.random()-.5)*.14,cx=ox+b.w/2,cy=b.y+b.h/2;
+    for(const s of D[ch]||[]){const src=s.p||s;multi.push({color,w:lw,sharp:!!s.sharp,pts:src.map(([px,py])=>{const x=ox+px/100*b.w+j()-cx,y=b.y+py/160*b.h+j()-cy;return[cx+x*Math.cos(a)-y*Math.sin(a),cy+x*Math.sin(a)+y*Math.cos(a)]})})}});
+  ops.push({multi});redraw()}
+function placeGuide(){const b=box(2),g=$('guide'),p=b.h*.15;g.style.left=b.x-p+'px';g.style.top=b.y-p+'px';g.style.width=b.tw+2*p+'px';g.style.height=b.h+2*p+'px';g.classList.toggle('on',S.guide);$('gbtn').textContent=S.guide?'Hide landing box':'Show landing box'}
+
+/* animals as pen strokes on a 200x200 grid. E=ellipse(cx,cy,rx,ry,rot) L=straight line C=curve D=dot M=mane(cx,cy,r1,r2,n) */
+const AN={
+cat:[['E',100,112,58,50],['L',52,84,48,32,86,66],['L',148,84,152,32,114,66],['D',78,104],['D',122,104],['L',94,120,106,120,100,128,94,120],['C',100,128,93,138,84,133],['C',100,128,107,138,116,133],['L',68,122,28,114],['L',68,128,28,134],['L',132,122,172,114],['L',132,128,172,134]],
+dog:[['E',100,105,48,52],['E',46,100,17,38,12],['E',154,100,17,38,-12],['D',82,92],['D',118,92],['E',100,118,10,7],['L',100,125,100,136],['C',84,134,92,142,100,136],['C',100,136,108,142,116,134],['C',93,141,94,158,100,160,106,158,107,141]],
+lion:[['M',100,105,56,74,14],['E',100,105,40,38],['D',85,98],['D',115,98],['L',93,110,107,110,100,118,93,110],['C',100,118,93,128,85,123],['C',100,118,107,128,115,123]],
+tiger:[['E',100,110,56,50],['E',56,66,15,15],['E',144,66,15,15],['D',80,104],['D',120,104],['L',94,120,106,120,100,127,94,120],['C',100,127,93,137,84,132],['C',100,127,107,137,116,132],['L',100,62,100,80],['L',86,64,89,78],['L',114,64,111,78],['L',46,100,62,104],['L',47,116,62,116],['L',154,100,138,104],['L',153,116,138,116]],
+elephant:[['E',100,92,42,44],['E',42,88,30,46],['E',158,88,30,46],['D',84,84],['D',116,84],['C',88,126,84,160,96,184,118,182,126,168],['C',112,126,112,152,108,164,116,168,126,168],['C',80,122,72,136,78,148],['C',120,122,128,136,124,146]],
+giraffe:[['E',142,42,24,14,-15],['L',132,30,129,12],['L',144,28,145,10],['L',120,36,108,28,118,44],['D',146,38],['L',126,52,92,128],['L',152,54,122,128],['E',92,148,44,26],['L',62,164,58,196],['L',80,172,78,196],['L',104,172,106,196],['L',122,164,126,196],['C',48,144,36,156,34,172],['E',112,98,6,7],['E',128,74,5,6],['E',80,146,8,6],['E',106,150,7,5]],
+monkey:[['E',100,105,46,46],['E',48,105,14,18],['E',152,105,14,18],['C',100,78,80,70,66,92,72,118,86,136,100,140,114,136,128,118,134,92,120,70,100,78],['D',86,100],['D',114,100],['D',96,116],['D',104,116],['C',84,124,100,134,116,124]],
+bear:[['E',100,110,54,48],['E',56,66,17,17],['E',144,66,17,17],['E',100,126,22,16],['E',100,119,8,5],['D',80,100],['D',120,100],['C',92,131,100,136,108,131]],
+panda:[['E',100,110,54,48],['E',56,66,17,17],['E',56,66,8,8],['E',144,66,17,17],['E',144,66,8,8],['E',78,100,12,15,20],['E',122,100,12,15,-20],['D',80,100],['D',120,100],['E',100,122,7,5],['C',92,132,100,137,108,132]],
+rabbit:[['E',100,132,40,36],['E',82,58,13,42,-8],['E',118,58,13,42,8],['D',86,124],['D',114,124],['L',96,136,104,136,100,141,96,136],['C',100,141,94,150,88,146],['C',100,141,106,150,112,146],['L',72,138,40,132],['L',72,144,40,150],['L',128,138,160,132],['L',128,144,160,150]],
+pig:[['E',100,108,56,50],['L',56,76,50,44,82,62],['L',144,76,150,44,118,62],['E',100,122,24,17],['E',92,122,3,5],['E',108,122,3,5],['D',78,98],['D',122,98],['C',86,146,100,152,114,146]],
+mouse:[['E',100,118,38,34],['E',58,72,27,27],['E',142,72,27,27],['D',86,112],['D',114,112],['E',100,128,4,3],['L',78,126,46,118],['L',78,132,46,138],['L',122,126,154,118],['L',122,132,154,138]],
+fish:[['E',90,100,60,34],['L',148,100,186,70,186,130,148,100],['D',55,92],['C',76,68,92,48,112,68],['C',30,106,38,112,46,108],['C',68,78,76,100,68,122]],
+bird:[['E',92,118,48,32],['E',144,82,22,20],['L',164,76,188,84,164,90],['D',150,78],['C',68,108,94,98,114,118,90,132,68,108],['L',46,110,16,96],['L',46,120,14,122],['L',88,150,88,174,78,180],['L',88,174,98,180],['L',106,150,106,174,96,180],['L',106,174,116,180]],
+snake:[['C',24,160,48,118,74,160,100,118,126,160,148,122,156,86],['E',162,70,17,12,-20],['D',166,66],['L',178,62,194,54],['L',178,62,196,66]],
+horse:[['E',88,120,50,26],['L',118,104,140,62],['L',136,122,158,78],['E',164,62,26,13,25],['L',148,50,146,32,156,46],['D',160,56],['L',124,96,118,86,130,84,126,72,138,70,136,58],['L',50,136,46,186],['L',68,144,66,186],['L',108,144,110,186],['L',126,136,130,186],['C',40,112,22,124,20,156,28,170]],
+cow:[['E',100,108,44,50],['C',62,74,46,62,48,44],['C',138,74,154,62,152,44],['E',46,92,16,8,-15],['E',154,92,16,8,15],['E',100,140,34,20],['E',90,140,4,6],['E',110,140,4,6],['D',82,98],['D',118,98],['C',112,66,132,72,136,92,120,96,110,82,112,66]],
+duck:[['E',86,130,56,32],['E',138,74,24,24],['L',160,68,192,76,160,84],['L',160,76,186,76],['D',144,68],['L',124,94,116,104],['L',150,96,138,118],['C',60,122,86,112,108,128,84,142,60,122],['L',32,120,14,102,34,112]],
+frog:[['E',100,122,60,42],['E',66,82,20,20],['E',134,82,20,20],['D',66,82],['D',134,82],['C',54,130,100,158,146,130],['D',94,108],['D',106,108]],
+turtle:[['C',40,130,50,80,100,62,150,80,160,130],['L',36,130,164,130],['E',178,116,16,12],['D',182,112],['L',60,130,54,156,74,156,76,130],['L',126,130,124,156,144,156,148,130],['L',36,130,20,138],['L',100,64,100,130],['L',70,76,66,130],['L',130,76,134,130]],
+penguin:[['E',100,112,46,68],['E',100,124,30,50],['D',88,70],['D',112,70],['L',92,84,108,84,100,96,92,84],['C',56,96,38,130,50,160],['C',144,96,162,130,150,160],['L',76,178,66,190,90,190],['L',124,178,110,190,134,190]]};
+const AL={puppy:'dog',pup:'dog',doggy:'dog',kitten:'cat',kitty:'cat',bunny:'rabbit',hare:'rabbit',mice:'mouse',rat:'mouse',ape:'monkey',chimp:'monkey',gorilla:'monkey',pony:'horse',tortoise:'turtle',piggy:'pig',hog:'pig',toad:'frog',python:'snake',cobra:'snake',duckling:'duck',bull:'cow',calf:'cow',ox:'cow',goldfish:'fish',shark:'fish',parrot:'bird',eagle:'bird',sparrow:'bird',pigeon:'bird',teddy:'bear'};
+function findAnimal(s){for(const w of s.split(' ')){const k=w.replace(/s$/,'');const a=AN[w]?w:AN[k]?k:AL[w]||AL[k];if(a)return a}return null}
+function animalStrokes(name,cx,cy,size){const k=size/200,ox=cx-size/2,oy=cy-size/2,j=()=>(Math.random()-.5)*size*.012,out=[];
+  const P=(x,y)=>[ox+x*k+j(),oy+y*k+j()];
+  for(const s of AN[name]){const t=s[0],pts=[];let sharp=false;
+    if(t==='E'||t==='D'){const cx0=s[1],cy0=s[2],rx=t==='D'?2.2:s[3],ry=t==='D'?2.2:s[4],r=(s[5]||0)*Math.PI/180,st=t==='D'?60:15;
+      for(let a=0;a<=360+st;a+=st){const q=a*Math.PI/180,x=rx*Math.cos(q),y=ry*Math.sin(q);pts.push(P(cx0+x*Math.cos(r)-y*Math.sin(r),cy0+x*Math.sin(r)+y*Math.cos(r)))}}
+    else if(t==='M'){const n=s[5]*2;for(let i=0;i<=n;i++){const q=i/n*2*Math.PI,r=i%2?s[4]:s[3];pts.push(P(s[1]+r*Math.cos(q),s[2]+r*Math.sin(q)))}}
+    else{sharp=t==='L';for(let i=1;i<s.length;i+=2)pts.push(P(s[i],s[i+1]))}
+    out.push({pts,sharp})}
+  return out}
+function drawAnimal(name,d){d=d||{W,H};const size=Math.min(d.W*.62,d.H*S.size/100*2.2),lw=Math.max(2.5,penW*.6);
+  ops.push({multi:animalStrokes(name,d.W/2,d.H*S.y/100,size).map(s=>({pts:s.pts,sharp:s.sharp,color,w:lw}))});redraw()}
+const ATR=['what animal','which animal','what is the animal','what s the animal','what was the animal','name the animal','name your animal'];
+
+/* speech to number */
+const U={zero:'0',oh:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19'};
+const T={twenty:2,thirty:3,forty:4,fifty:5,sixty:6,seventy:7,eighty:8,ninety:9};
+const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\b2\b/g,'two').trim();
+function extract(s){const t=s.split(' ').filter(Boolean);let o='';
+  for(let i=0;i<t.length;i++){const w=t[i];let v=null;
+    if(/^\d+$/.test(w))v=w;
+    else if(w==='oh'&&!o)continue;
+    else if(U[w]!=null&&!/^numbers?$/.test(t[i+1]||''))v=U[w];
+    else if(T[w]){const n=U[t[i+1]];if(n&&n.length===1&&n!=='0'){v=T[w]+n;i++}else v=T[w]+'0'}
+    else if(w==='double'&&t[i+1]){const n=/^\d$/.test(t[i+1])?t[i+1]:U[t[i+1]];if(n&&n.length===1){v=n+n;i++}}
+    if(v!=null)o+=v;else if(o&&w!=='and')break}
+  return o.slice(0,2)}
+let G=null,winT=null,skip=0,base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
+function tail(){const full=norm(finals+' '+partial).slice(skip);let at=-1;
+  for(const raw of S.trig.split(',').concat(ATR)){const k=norm(raw);if(!k)continue;const i=full.lastIndexOf(k);if(i>=0&&i+k.length>at)at=i+k.length}
+  return at<0?null:full.slice(at)}
+function onText(){$('heard').textContent=norm(finals+' '+partial)||'…';
+  if(revealed)return;const t=tail();$('dot').classList.toggle('heard',t!=null);
+  clearTimeout(settle);if(t==null)return;
+  if(!winT)winT=setTimeout(endWindow,10000);
+  const an=findAnimal(t);if(an){reveal(an);return}
+  const num=extract(t);if(num.length<2)return;
+  if(num[1]==='0')settle=setTimeout(()=>reveal(num),700);else reveal(num)}
+function endWindow(){winT=null;if(revealed)return;const t=tail(),n=t==null?'':(findAnimal(t)||extract(t));
+  if(n)reveal(n);else{skip=norm(finals+' '+partial).length;$('dot').classList.remove('heard')}}
+function reveal(num){if(revealed)return;revealed=true;clearTimeout(settle);clearTimeout(winT);winT=null;if(AN[num])drawAnimal(num,G);else writeNumber(num,G);stopListening()}
+function setListening(on){listening=on;if(on)$('dot').classList.remove('bad');$('dot').classList.toggle('on',on);status()}
+function stopListening(){want=false;try{if(dict)dict.stop().catch(()=>{});if(rec)rec.stop()}catch(e){}setListening(false)}
+function arm(){if(listening||revealed)return;$('dot').classList.remove('heard');G={W,H};skip=0;clearTimeout(winT);winT=null;finals='';partial='';base='';
+  if(dict){dict.start().catch(e=>{$('dot').classList.add('bad');$('status').textContent='Microphone was not allowed ('+(e&&e.message||e)+'). Tap Untitled 5 times to try again.'})}
+  else if(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+    rec=new R();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';want=true;
+    rec.onresult=e=>{let f='',p='';for(const r of e.results){if(r.isFinal)f+=' '+r[0].transcript;else p+=' '+r[0].transcript}finals=base+f;partial=p;onText()};
+    rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;$('dot').classList.add('bad');$('status').textContent='Microphone or dictation was refused. Allow the microphone for this site, and turn on Dictation in the phone keyboard settings.'}};
+    rec.onstart=()=>setListening(true);
+    rec.onend=()=>{base=finals;if(want&&!revealed){try{rec.start()}catch(e){setListening(false)}}else setListening(false)};
+    try{rec.start()}catch(e){$('dot').classList.add('bad')}}
+  else{$('dot').classList.add('bad')}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}}
+function status(){const el=$('status');
+  if(listening)el.textContent='Listening now.';
+  else if(dict||(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)))el.textContent='Voice is ready. Tap Untitled 5 times quickly to start listening.';
+  else if(!voiceChecked)el.textContent='Checking voice…';
+  else el.textContent='Voice does not work in this view. On iPhone open it in Safari; on Android or a computer use Chrome. Test with 23 still works here.'}
+if(window.claude&&claude.use){claude.use('dictation').then(d=>{voiceChecked=true;if(d){dict=d;
+    d.onPartial(({text})=>{partial=text;onText()});
+    d.onFinal(({text})=>{finals+=' '+text;partial='';onText()});
+    d.onState(({state})=>setListening(state==='listening'))}status()}).catch(()=>{voiceChecked=true;status()})}
+else{voiceChecked=true}
+
+/* controls */
+let taps=0,tapT=null;
+$('pen').onclick=()=>{erasing=false;$('pen').classList.add('sel');$('eraser').classList.remove('sel');taps++;clearTimeout(tapT);tapT=setTimeout(()=>{taps=0},2500);if(taps>=5){taps=0;arm()}};
+$('eraser').onclick=()=>{erasing=true;$('eraser').classList.add('sel');$('pen').classList.remove('sel')};
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{color=b.dataset.c;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('sel',x===b));erasing=false;$('pen').classList.add('sel');$('eraser').classList.remove('sel')});
+$('size').oninput=e=>penW=+e.target.value;
+$('undo').onclick=()=>{ops.pop();redraw()};
+$('clear').onclick=()=>{ops=[];clearTimeout(settle);clearTimeout(winT);winT=null;skip=0;$('dot').classList.remove('heard');revealed=false;finals='';partial='';redraw()};
+let hold=null;const nm=$('name');
+nm.addEventListener('pointerdown',()=>{hold=setTimeout(()=>{$('panel').classList.add('on');status()},1000)});
+['pointerup','pointerleave','pointercancel'].forEach(t=>nm.addEventListener(t,()=>clearTimeout(hold)));
+let nt=0,ntT=null;nm.addEventListener('click',()=>{nt++;clearTimeout(ntT);ntT=setTimeout(()=>{nt=0},2500);if(nt>=5){nt=0;arm()}});
+$('close').onclick=()=>$('panel').classList.remove('on');
+$('trig').value=S.trig;$('ypos').value=S.y;$('dsize').value=S.size;
+$('trig').oninput=e=>{S.trig=e.target.value;save()};
+$('ypos').oninput=e=>{S.y=+e.target.value;save();placeGuide()};
+$('dsize').oninput=e=>{S.size=+e.target.value;save();placeGuide()};
+$('gbtn').onclick=()=>{S.guide=!S.guide;save();placeGuide()};
+$('test').onclick=()=>{writeNumber('23');$('panel').classList.remove('on')};
+let ti=0;$('testa').onclick=()=>{const k=Object.keys(AN);drawAnimal(k[ti++%k.length]);$('panel').classList.remove('on')};
+$('full').onclick=()=>{try{document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+fit();status();
+</script>
+</body>
+</html>
