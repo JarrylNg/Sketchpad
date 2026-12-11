@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Jersey sketch pad</title>
+<meta name="claude:search" content="A plain finger-drawing pad with a pen, eraser, five colours and a brush size slider, styled like a phone's default sketch app. It is a magic trick prop: after a spoken trigger phrase it listens for a number and writes it on the drawing in pen strokes. A hidden rehearsal panel sets the trigger phrase and where the number lands.">
+<style>
+/* Layout: one-screen app. Thin top bar, white paper filling the middle, tool row at the bottom. Chrome stays quiet so it reads as a stock drawing app. */
+:root{--bar:#f4f5f7;--line:#d9dce2;--ink:#1d2129;--muted:#6b7280;--accent:#2f6fed;--paper:#ffffff;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bar:#1c1e23;--line:#33363d;--ink:#eceef2;--muted:#9aa1ad;--accent:#7aa5ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bar:#1c1e23;--line:#33363d;--ink:#eceef2;--muted:#9aa1ad;--accent:#7aa5ff;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bar);color:var(--ink);font:15px/1.4 var(--font);display:flex;flex-direction:column;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;gap:8px;padding:8px 16px;border-bottom:1px solid var(--line)}
+.name{flex:1;font-weight:600;display:flex;align-items:center;gap:6px;min-width:0}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);visibility:hidden}
+.dot.on{visibility:visible}
+.dot.bad{visibility:visible;background:#d6303a}
+.ib{width:40px;height:40px;border-radius:10px;display:grid;place-items:center}
+.ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ib.sel{background:var(--line);color:var(--accent)}
+</style>
+<header class="top">
+  <div class="name" id="name"><span>Untitled</span><span class="dot" id="dot"></span></div>
+  <button class="ib" id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <button class="ib" id="clear" aria-label="Clear drawing"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+</header>
+
+<style>
+.stage{flex:1;position:relative;background:var(--paper);min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.guide{position:absolute;border:2px dashed #9aa1ad;border-radius:8px;pointer-events:none;display:none}
+.guide.on{display:block}
+</style>
+<main class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="guide" id="guide"></div>
+</main>
+
+<style>
+.tools{display:flex;align-items:center;gap:6px;padding:8px 16px;border-top:1px solid var(--line);flex-wrap:wrap}
+.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--bar);box-shadow:0 0 0 1px var(--line)}
+.sw.sel{box-shadow:0 0 0 2px var(--accent)}
+.tools input[type=range]{flex:1;min-width:80px;accent-color:var(--accent)}
+</style>
+<footer class="tools">
+  <button class="ib sel" id="pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/></svg></button>
+  <button class="ib" id="eraser" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8 20 3 15 14 4l7 7-9 9z"/><path d="M8 20h12"/></svg></button>
+  <button class="sw sel" data-c="#1b1b1f" style="background:#1b1b1f" aria-label="Black"></button>
+  <button class="sw" data-c="#d6303a" style="background:#d6303a" aria-label="Red"></button>
+  <button class="sw" data-c="#2457d6" style="background:#2457d6" aria-label="Blue"></button>
+  <button class="sw" data-c="#1f9d55" style="background:#1f9d55" aria-label="Green"></button>
+  <button class="sw" data-c="#f08c1a" style="background:#f08c1a" aria-label="Orange"></button>
+  <input type="range" id="size" min="2" max="24" value="6" aria-label="Brush size">
+</footer>
+
+<style>
+.panel{position:fixed;inset:0;background:var(--bar);padding:16px;overflow:auto;display:none;flex-direction:column;gap:14px;-webkit-user-select:text;user-select:text}
+.panel.on{display:flex}
+.panel h1{font-size:18px;margin:0}
+.panel label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+.panel label small,.panel p{font-weight:400;color:var(--muted);margin:0}
+.panel input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:#1d2129}
+.panel input[type=range]{accent-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{padding:10px 14px;border:1px solid var(--line);border-radius:8px;font-weight:600}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.heard{padding:10px;border:1px solid var(--line);border-radius:8px;min-height:44px;word-break:break-word}
+</style>
+<section class="panel" id="panel" aria-label="Rehearsal settings">
+  <h1>Rehearsal settings</h1>
+  <p id="status">Checking voice…</p>
+  <label for="trig">Trigger phrases
+    <input type="text" id="trig">
+    <small>Separate with commas. The number is taken from whatever is said after any of these.</small>
+  </label>
+  <label for="ypos">Number height on the page
+    <input type="range" id="ypos" min="15" max="85" value="50">
+  </label>
+  <label for="dsize">Number size
+    <input type="range" id="dsize" min="8" max="40" value="22">
+  </label>
+  <div class="row">
+    <button class="btn" id="gbtn">Show landing box</button>
+    <button class="btn" id="test">Test with 23</button>
+    <button class="btn" id="full">Full screen</button>
+  </div>
+  <label>Last heard<div class="heard" id="heard">Nothing yet. Tap Untitled 5 times to start listening.</div></label>
+  <p>How to perform: tap Untitled or the pen 5 times quickly (a red dot means voice is not working in this browser; a grey dot appears beside the title while it listens), draw the jersey around the landing box, set the phone face down, say the trigger phrase. Clear resets for the next show. Hold the title for one second to open this panel.</p>
+  <div class="row"><button class="btn pri" id="close">Back to drawing</button></div>
+</section>
+
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+let ops=[],cur=null,color='#1b1b1f',penW=6,erasing=false,W=0,H=0;
+
+/* settings */
+const S={trig:'what are the two numbers, what were the two numbers, which two numbers',y:50,size:22,guide:false};
+try{Object.assign(S,JSON.parse(localStorage.getItem('sketch-settings')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('sketch-settings',JSON.stringify(S))}catch(e){}};
+
+/* drawing */
+function fit(){const r=stage.getBoundingClientRect(),d=window.devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);redraw();placeGuide()}
+function path(s){const p=s.pts;ctx.strokeStyle=s.color;ctx.lineWidth=s.w;ctx.lineCap=ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(p[0][0],p[0][1]);
+  if(p.length<3||s.sharp){for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);if(p.length===1)ctx.lineTo(p[0][0]+.1,p[0][1])}
+  else{for(let i=1;i<p.length-1;i++)ctx.quadraticCurveTo(p[i][0],p[i][1],(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2);ctx.lineTo(p[p.length-1][0],p[p.length-1][1])}
+  ctx.stroke()}
+function redraw(){ctx.clearRect(0,0,W,H);for(const o of ops)(o.multi||[o]).forEach(path);if(cur)path(cur)}
+const pos=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);cur={pts:[pos(e)],color:erasing?'#ffffff':color,w:erasing?penW*3:penW};redraw()});
+cv.addEventListener('pointermove',e=>{if(!cur)return;cur.pts.push(pos(e));redraw()});
+const end=()=>{if(cur){ops.push(cur);cur=null;redraw()}};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+addEventListener('resize',fit);
+
+/* digits as pen strokes on a 100x160 grid */
+const D={0:[[[50,10],[22,38],[15,90],[30,140],[50,150],[72,138],[85,90],[80,40],[52,10]]],
+1:[{sharp:1,p:[[28,42],[54,10],[54,150]]}],
+2:[[[20,40],[35,14],[62,10],[80,35],[70,70],[40,115],[20,150]],{sharp:1,p:[[20,150],[86,150]]}],
+3:[[[20,25],[50,10],[78,30],[70,62],[45,75],[75,90],[82,122],[55,150],[20,135]]],
+4:[{sharp:1,p:[[60,10],[15,102],[90,102]]},{sharp:1,p:[[68,48],[68,150]]}],
+5:[{sharp:1,p:[[80,10],[30,10],[24,70]]},[[24,70],[55,60],[82,88],[76,132],[46,150],[18,134]]],
+6:[[[72,14],[40,30],[20,80],[22,125],[48,150],[76,130],[78,100],[55,82],[26,98]]],
+7:[{sharp:1,p:[[18,10],[86,10],[46,150]]}],
+8:[[[50,78],[24,55],[28,22],[50,10],[72,22],[76,55],[50,78],[20,105],[26,140],[50,150],[74,140],[80,105],[50,78]]],
+9:[[[78,50],[55,72],[28,60],[24,28],[50,10],[76,26],[78,60],[74,110],[68,150]]]};
+function box(n){const h=H*S.size/100,w=h*.62,gap=h*.14,tw=n*w+(n-1)*gap;return{h,w,gap,x:(W-tw)/2,y:H*S.y/100-h/2,tw}}
+function writeNumber(str){const b=box(str.length),multi=[],j=()=>(Math.random()-.5)*b.h*.03,lw=Math.max(penW,b.h*.035);
+  [...str].forEach((ch,i)=>{const ox=b.x+i*(b.w+b.gap),a=(Math.random()-.5)*.14,cx=ox+b.w/2,cy=b.y+b.h/2;
+    for(const s of D[ch]||[]){const src=s.p||s;multi.push({color,w:lw,sharp:!!s.sharp,pts:src.map(([px,py])=>{const x=ox+px/100*b.w+j()-cx,y=b.y+py/160*b.h+j()-cy;return[cx+x*Math.cos(a)-y*Math.sin(a),cy+x*Math.sin(a)+y*Math.cos(a)]})})}});
+  ops.push({multi});redraw()}
+function placeGuide(){const b=box(2),g=$('guide'),p=b.h*.15;g.style.left=b.x-p+'px';g.style.top=b.y-p+'px';g.style.width=b.tw+2*p+'px';g.style.height=b.h+2*p+'px';g.classList.toggle('on',S.guide);$('gbtn').textContent=S.guide?'Hide landing box':'Show landing box'}
+
+/* speech to number */
+const U={zero:'0',oh:'0',one:'1',two:'2',three:'3',four:'4',five:'5',six:'6',seven:'7',eight:'8',nine:'9',ten:'10',eleven:'11',twelve:'12',thirteen:'13',fourteen:'14',fifteen:'15',sixteen:'16',seventeen:'17',eighteen:'18',nineteen:'19'};
+const T={twenty:2,thirty:3,forty:4,fifty:5,sixty:6,seventy:7,eighty:8,ninety:9};
+const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\b2\b/g,'two').trim();
+function extract(s){const t=s.split(' ').filter(Boolean);let o='';
+  for(let i=0;i<t.length;i++){const w=t[i];let v=null;
+    if(/^\d+$/.test(w))v=w;
+    else if(w==='oh'&&!o)continue;
+    else if(U[w]!=null)v=U[w];
+    else if(T[w]){const n=U[t[i+1]];if(n&&n.length===1&&n!=='0'){v=T[w]+n;i++}else v=T[w]+'0'}
+    else if(w==='double'&&t[i+1]){const n=/^\d$/.test(t[i+1])?t[i+1]:U[t[i+1]];if(n&&n.length===1){v=n+n;i++}}
+    if(v!=null)o+=v;else if(o&&w!=='and')break}
+  return o.slice(0,2)}
+let base='',finals='',partial='',listening=false,revealed=false,settle=null,dict=null,rec=null,want=false,voiceChecked=false;
+function onText(){const full=norm(finals+' '+partial);$('heard').textContent=full||'…';
+  if(revealed)return;let at=-1;
+  for(const raw of S.trig.split(',')){const k=norm(raw);if(!k)continue;const i=full.lastIndexOf(k);if(i>=0&&i+k.length>at)at=i+k.length}
+  if(at<0)return;const num=extract(full.slice(at));if(!num)return;
+  clearTimeout(settle);settle=setTimeout(()=>reveal(num),1200)}
+function reveal(num){if(revealed)return;revealed=true;writeNumber(num);stopListening()}
+function setListening(on){listening=on;if(on)$('dot').classList.remove('bad');$('dot').classList.toggle('on',on);status()}
+function stopListening(){want=false;try{if(dict)dict.stop().catch(()=>{});if(rec)rec.stop()}catch(e){}setListening(false)}
+function arm(){if(listening||revealed)return;finals='';partial='';base='';
+  if(dict){dict.start().catch(e=>{$('dot').classList.add('bad');$('status').textContent='Microphone was not allowed ('+(e&&e.message||e)+'). Tap Untitled 5 times to try again.'})}
+  else if(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+    rec=new R();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';want=true;
+    rec.onresult=e=>{let f='',p='';for(const r of e.results){if(r.isFinal)f+=' '+r[0].transcript;else p+=' '+r[0].transcript}finals=base+f;partial=p;onText()};
+    rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;$('dot').classList.add('bad');$('status').textContent='Microphone or dictation was refused. Allow the microphone for this site, and turn on Dictation in the phone keyboard settings.'}};
+    rec.onstart=()=>setListening(true);
+    rec.onend=()=>{base=finals;if(want&&!revealed){try{rec.start()}catch(e){setListening(false)}}else setListening(false)};
+    try{rec.start()}catch(e){$('dot').classList.add('bad')}}
+  else{$('dot').classList.add('bad')}
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{})}catch(e){}}
+function status(){const el=$('status');
+  if(listening)el.textContent='Listening now.';
+  else if(dict||(!window.claude&&(window.SpeechRecognition||window.webkitSpeechRecognition)))el.textContent='Voice is ready. Tap Untitled 5 times quickly to start listening.';
+  else if(!voiceChecked)el.textContent='Checking voice…';
+  else el.textContent='Voice does not work in this view. On iPhone open it in Safari; on Android or a computer use Chrome. Test with 23 still works here.'}
+if(window.claude&&claude.use){claude.use('dictation').then(d=>{voiceChecked=true;if(d){dict=d;
+    d.onPartial(({text})=>{partial=text;onText()});
+    d.onFinal(({text})=>{finals+=' '+text;partial='';onText()});
+    d.onState(({state})=>setListening(state==='listening'))}status()}).catch(()=>{voiceChecked=true;status()})}
+else{voiceChecked=true}
+
+/* controls */
+let taps=0,tapT=null;
+$('pen').onclick=()=>{erasing=false;$('pen').classList.add('sel');$('eraser').classList.remove('sel');taps++;clearTimeout(tapT);tapT=setTimeout(()=>{taps=0},2500);if(taps>=5){taps=0;arm()}};
+$('eraser').onclick=()=>{erasing=true;$('eraser').classList.add('sel');$('pen').classList.remove('sel')};
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{color=b.dataset.c;document.querySelectorAll('.sw').forEach(x=>x.classList.toggle('sel',x===b));erasing=false;$('pen').classList.add('sel');$('eraser').classList.remove('sel')});
+$('size').oninput=e=>penW=+e.target.value;
+$('undo').onclick=()=>{ops.pop();redraw()};
+$('clear').onclick=()=>{ops=[];clearTimeout(settle);revealed=false;finals='';partial='';redraw()};
+let hold=null;const nm=$('name');
+nm.addEventListener('pointerdown',()=>{hold=setTimeout(()=>{$('panel').classList.add('on');status()},1000)});
+['pointerup','pointerleave','pointercancel'].forEach(t=>nm.addEventListener(t,()=>clearTimeout(hold)));
+let nt=0,ntT=null;nm.addEventListener('click',()=>{nt++;clearTimeout(ntT);ntT=setTimeout(()=>{nt=0},2500);if(nt>=5){nt=0;arm()}});
+$('close').onclick=()=>$('panel').classList.remove('on');
+$('trig').value=S.trig;$('ypos').value=S.y;$('dsize').value=S.size;
+$('trig').oninput=e=>{S.trig=e.target.value;save()};
+$('ypos').oninput=e=>{S.y=+e.target.value;save();placeGuide()};
+$('dsize').oninput=e=>{S.size=+e.target.value;save();placeGuide()};
+$('gbtn').onclick=()=>{S.guide=!S.guide;save();placeGuide()};
+$('test').onclick=()=>{writeNumber('23');$('panel').classList.remove('on')};
+$('full').onclick=()=>{try{document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+fit();status();
+</script>
+</body>
+</html>
